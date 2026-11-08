@@ -326,7 +326,17 @@ class MicroAirEasyTouchClimate(ClimateEntity):
 
     @property
     def hvac_mode(self) -> HVACMode:
-        """Return hvac operation mode."""
+        """Return hvac operation mode.
+
+        The EasyTouch reports two things: ``mode_num`` is the mode the zone is
+        configured to run in (what the app shows as the selected mode), and
+        ``current_mode_num`` is the zone's live state. When the zone is turned
+        off the configured mode is left untouched, so ``mode_num`` alone makes
+        an off zone look like it is still in cool/heat/auto. Report OFF when
+        the live state says the zone is off.
+        """
+        if self._state.get("current_mode_num") == 0:
+            return HVACMode.OFF
         mode_num = self._state.get("mode_num", 0)
         return EASY_MODE_TO_HA_MODE.get(mode_num, HVACMode.OFF)
 

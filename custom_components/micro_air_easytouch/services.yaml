@@ -32,3 +32,33 @@ set_location:
           min: -180.0
           max: 180.0
           mode: box
+
+set_easytouch_mode:
+  name: Set EasyTouch mode
+  description: Puts a zone in a mode by the thermostat's own mode number, for modes Home Assistant has no name for (heat pump, furnace, heat strip). The current number is the entity's easytouch_mode attribute.
+  target:
+    entity:
+      integration: micro_air_easytouch
+      domain: climate
+  fields:
+    mode:
+      name: Mode number
+      description: The thermostat's mode number (0 is off). Numbers differ between units; read easytouch_mode while the thermostat is in the mode you want.
+      required: true
+      example: 5
+      selector:
+        number:
+          min: 0
+          max: 255
+          mode: box
+    heat_sp:
+      name: Heat setpoint
+      description: Heating setpoint to set at the same time, in °F.
+      required: false
+      example: 62
+      selector:
+        number:
+          min: 40
+          max: 95
+          mode: box
+

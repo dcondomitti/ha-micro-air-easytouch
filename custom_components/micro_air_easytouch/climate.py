@@ -15,6 +15,10 @@ from homeassistant.components.climate import (
 from homeassistant.config_entries import ConfigEntry
 from homeassistant.const import ATTR_TEMPERATURE, UnitOfTemperature
 from homeassistant.core import HomeAssistant, callback
+import voluptuous as vol
+
+from homeassistant.helpers import config_validation as cv
+from homeassistant.helpers import entity_platform
 from homeassistant.helpers import entity_registry as er
 from homeassistant.helpers.entity import DeviceInfo
 from homeassistant.helpers.entity_platform import AddEntitiesCallback
@@ -62,6 +66,20 @@ async def async_setup_entry(
     async_add_entities: AddEntitiesCallback,
 ) -> None:
     """Set up MicroAirEasyTouch climate platform."""
+    # micro_air_easytouch.set_easytouch_mode: put a zone in a mode by its raw number.
+    # The thermostat has modes Home Assistant's climate model has no name for (which
+    # heat source: heat pump, furnace, heat strip), and their numbers differ between
+    # units, so automations that care name the number themselves. The zone's raw
+    # numbers are in the entity's attributes (easytouch_mode and friends).
+    entity_platform.async_get_current_platform().async_register_entity_service(
+        "set_easytouch_mode",
+        {
+            vol.Required("mode"): vol.All(vol.Coerce(int), vol.Range(min=0, max=255)),
+            vol.Optional("heat_sp"): vol.All(vol.Coerce(int), vol.Range(min=40, max=95)),
+        },
+        "async_set_easytouch_mode",
+    )
+
     data = hass.data[DOMAIN][config_entry.entry_id]["data"]
     mac_address = config_entry.unique_id
 
@@ -443,6 +461,40 @@ class MicroAirEasyTouchClimate(ClimateEntity):
                 },
             }
             await self._data.send_command(self.hass, ble_device, message)
+
+    @property
+    def extra_state_attributes(self) -> dict[str, Any]:
+        """The zone's raw numbers, for automations that need the exact mode.
+
+        easytouch_mode is the configured mode (what the thermostat's mode button
+        selects), easytouch_state the live state, easytouch_heat_sp the heating
+        setpoint whatever the mode is.
+        """
+        return {
+            "easytouch_mode": self._state.get("mode_num"),
+            "easytouch_state": self._state.get("current_mode_num"),
+            "easytouch_heat_sp": self._state.get("heat_sp"),
+        }
+
+    async def async_set_easytouch_mode(
+        self, mode: int, heat_sp: int | None = None
+    ) -> None:
+        """Put the zone in a mode by its raw number, optionally with a heat setpoint."""
+        ble_device = async_ble_device_from_address(self.hass, self._mac_address)
+        if not ble_device:
+            _LOGGER.error("Could not find BLE device")
+            return
+        changes: dict[str, Any] = {
+            "zone": self._zone,
+            "power": 0 if mode == 0 else 1,
+            "mode": mode,
+        }
+        if heat_sp is not None:
+            changes["heat_sp"] = heat_sp
+        await self._data.send_command(
+            self.hass, ble_device, {"Type": "Change", "Changes": changes}
+        )
+        await self._async_fetch_state()
 
     async def async_set_fan_mode(self, fan_mode: str) -> None:
         """Set new target fan mode using standard Home Assistant names."""

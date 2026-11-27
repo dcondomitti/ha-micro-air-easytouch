@@ -278,6 +278,9 @@ class MicroAirEasyTouchBluetoothDeviceData(BluetoothData):
                 zone_status["heat_fan_mode_num"] = info[11]  # Fan setting in heat mode
                 zone_status["facePlateTemperature"] = info[12]
                 zone_status["current_mode_num"] = info[15]
+                # Unparsed as received, for working out fields nobody has decoded yet.
+                zone_status["raw"] = list(info)
+                zone_status["prm"] = list(param) if isinstance(param, list) else param
 
                 if 7 in param:
                     zone_status["off"] = True

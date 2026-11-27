@@ -509,6 +509,9 @@ class MicroAirEasyTouchClimate(ClimateEntity):
             "easytouch_mode": self._state.get("mode_num"),
             "easytouch_state": self._state.get("current_mode_num"),
             "easytouch_heat_sp": self._state.get("heat_sp"),
+            # The zone's status array and the device's PRM list exactly as received.
+            "easytouch_raw": self._state.get("raw"),
+            "easytouch_prm": self._state.get("prm"),
         }
 
     async def async_set_easytouch_mode(

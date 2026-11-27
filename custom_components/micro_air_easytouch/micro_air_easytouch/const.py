@@ -29,6 +29,12 @@ EASY_MODE_TO_HA_MODE = {v: k for k, v in HA_MODE_TO_EASY_MODE.items()}
 EASY_HEAT_MODES = (4, 5)
 EASY_MODE_TO_HA_MODE.update({mode: HVACMode.HEAT for mode in EASY_HEAT_MODES})
 
+# The heat sources as climate presets, so Home Assistant can show and choose which
+# one "heat" means. Mode 4 was confirmed as the furnace on the same Airstream
+# (2026-11-26: selecting Furnace at the thermostat reported mode_num 4).
+EASY_HEAT_PRESETS = {"Furnace": 4, "Heat pump": 5}
+EASY_HEAT_PRESETS_REVERSE = {v: k for k, v in EASY_HEAT_PRESETS.items()}
+
 # Fan mode mappings (general and mode-specific)
 FAN_MODES_FULL = {
     "off": 0,

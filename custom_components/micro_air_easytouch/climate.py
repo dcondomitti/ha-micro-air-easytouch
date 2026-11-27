@@ -26,6 +26,8 @@ from homeassistant.helpers.entity_platform import AddEntitiesCallback
 from .const import DOMAIN
 from .micro_air_easytouch.const import (
     EASY_HEAT_MODES,
+    EASY_HEAT_PRESETS,
+    EASY_HEAT_PRESETS_REVERSE,
     EASY_MODE_TO_HA_MODE,
     FAN_MODES_FAN_ONLY,
     FAN_MODES_REVERSE,
@@ -149,9 +151,11 @@ class MicroAirEasyTouchClimate(ClimateEntity):
         ClimateEntityFeature.TARGET_TEMPERATURE
         | ClimateEntityFeature.TARGET_TEMPERATURE_RANGE
         | ClimateEntityFeature.FAN_MODE
+        | ClimateEntityFeature.PRESET_MODE
     )
     _attr_temperature_unit = UnitOfTemperature.FAHRENHEIT
     _attr_hvac_modes = list(HA_MODE_TO_EASY_MODE.keys())
+    _attr_preset_modes = list(EASY_HEAT_PRESETS)
     _attr_should_poll = True
 
     # Map our modes to Home Assistant fan icons
@@ -461,6 +465,37 @@ class MicroAirEasyTouchClimate(ClimateEntity):
                 },
             }
             await self._data.send_command(self.hass, ble_device, message)
+
+    def _heat_source_num(self) -> int | None:
+        """The heat source "heat" currently means: the running one, else the remembered one."""
+        mode_num = self._state.get("mode_num")
+        if self._state.get("current_mode_num") != 0 and mode_num in EASY_HEAT_MODES:
+            return mode_num
+        remembered = getattr(self, "_heat_mode_num", None)
+        if remembered is not None:
+            return remembered
+        return mode_num if mode_num in EASY_HEAT_MODES else None
+
+    @property
+    def preset_mode(self) -> str | None:
+        """The heat source as a preset (Furnace or Heat pump)."""
+        return EASY_HEAT_PRESETS_REVERSE.get(self._heat_source_num())
+
+    async def async_set_preset_mode(self, preset_mode: str) -> None:
+        """Choose the heat source.
+
+        While the zone is heating this switches it over, keeping the setpoint.
+        In any other mode (off, cool, ...) it only records the choice, which the
+        next switch to heat then uses; picking a heat source never starts the heat.
+        """
+        mode = EASY_HEAT_PRESETS.get(preset_mode)
+        if mode is None:
+            raise ValueError(f"Unknown preset: {preset_mode}")
+        if self.hvac_mode != HVACMode.HEAT:
+            self._heat_mode_num = mode
+            self.async_write_ha_state()
+            return
+        await self.async_set_easytouch_mode(mode)
 
     @property
     def extra_state_attributes(self) -> dict[str, Any]:

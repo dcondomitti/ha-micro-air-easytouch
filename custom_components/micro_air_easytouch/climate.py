@@ -358,13 +358,31 @@ class MicroAirEasyTouchClimate(ClimateEntity):
         an off zone look like it is still in cool/heat/auto. Report OFF when
         the live state says the zone is off.
         """
-        if self._state.get("current_mode_num") == 0:
+        if self._state.get("current_mode_num") == 0 and not self._idle_heat():
             return HVACMode.OFF
         mode_num = self._state.get("mode_num", 0)
         if mode_num in EASY_HEAT_MODES:
             # Remember which heat source the zone uses (see async_set_hvac_mode).
             self._heat_mode_num = mode_num
         return EASY_MODE_TO_HA_MODE.get(mode_num, HVACMode.OFF)
+
+    def _idle_heat(self) -> bool:
+        """Whether a live state of 0 is a heat mode resting at its setpoint, not a zone switched off.
+
+        A furnace that has reached its setpoint reports live state 0, the same as a
+        switched-off zone, and nothing else in the status differs between running and
+        resting (2026-11-26, raw status compared across a furnace cycle: only this
+        field changed). Until a switched-off sample shows a field that does differ,
+        go by temperature: a thermostat that is on does not let the room fall more
+        than a few degrees under its setpoint without starting to heat.
+        """
+        if self._state.get("mode_num") not in EASY_HEAT_MODES:
+            return False
+        temp = self._state.get("facePlateTemperature")
+        heat_sp = self._state.get("heat_sp")
+        if not isinstance(temp, (int, float)) or not isinstance(heat_sp, (int, float)):
+            return False
+        return temp >= heat_sp - 3
 
     @property
     def hvac_action(self) -> HVACAction | None:

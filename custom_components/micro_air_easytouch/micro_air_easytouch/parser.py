@@ -304,7 +304,7 @@ class MicroAirEasyTouchBluetoothDeviceData(BluetoothData):
                     zone_status["cool_fan_mode"] = fan_modes_full.get(
                         fan_num, "full auto"
                     )
-                elif current_mode == "heat":
+                elif current_mode in ("heat", "heat_on"):
                     fan_num = info[11]
                     zone_status["heat_fan_mode_num"] = fan_num
                     zone_status["heat_fan_mode"] = fan_modes_full.get(

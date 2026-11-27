@@ -20,6 +20,15 @@ HA_MODE_TO_EASY_MODE = {
 }
 EASY_MODE_TO_HA_MODE = {v: k for k, v in HA_MODE_TO_EASY_MODE.items()}
 
+# The thermostat has more than one heating mode, one per heat source. Mode 4 is
+# the one this integration has always written for "heat"; mode 5 is what a unit
+# with a heat pump reports when its mode is set to Heat Pump (seen 2026-11-26 on
+# an Airstream: mode_num 5, current_mode_num 5, heat_sp as the setpoint). Both
+# are HVACMode.HEAT to Home Assistant. Without this, a zone in heat pump mode
+# matched nothing and was reported as off.
+EASY_HEAT_MODES = (4, 5)
+EASY_MODE_TO_HA_MODE.update({mode: HVACMode.HEAT for mode in EASY_HEAT_MODES})
+
 # Fan mode mappings (general and mode-specific)
 FAN_MODES_FULL = {
     "off": 0,

@@ -21,6 +21,7 @@ from homeassistant.helpers.entity_platform import AddEntitiesCallback
 
 from .const import DOMAIN
 from .micro_air_easytouch.const import (
+    EASY_HEAT_MODES,
     EASY_MODE_TO_HA_MODE,
     FAN_MODES_FAN_ONLY,
     FAN_MODES_REVERSE,
@@ -338,6 +339,9 @@ class MicroAirEasyTouchClimate(ClimateEntity):
         if self._state.get("current_mode_num") == 0:
             return HVACMode.OFF
         mode_num = self._state.get("mode_num", 0)
+        if mode_num in EASY_HEAT_MODES:
+            # Remember which heat source the zone uses (see async_set_hvac_mode).
+            self._heat_mode_num = mode_num
         return EASY_MODE_TO_HA_MODE.get(mode_num, HVACMode.OFF)
 
     @property
@@ -425,6 +429,10 @@ class MicroAirEasyTouchClimate(ClimateEntity):
             return
 
         mode = HA_MODE_TO_EASY_MODE.get(hvac_mode)
+        if hvac_mode == HVACMode.HEAT:
+            # "Heat" from Home Assistant means the heat source the thermostat was
+            # last seen using (heat pump stays heat pump), not always mode 4.
+            mode = getattr(self, "_heat_mode_num", mode)
         if mode is not None:
             message = {
                 "Type": "Change",

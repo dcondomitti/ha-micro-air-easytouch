@@ -2,7 +2,9 @@
 
 from __future__ import annotations
 
+import asyncio
 import logging
+import time
 from typing import Any
 
 from homeassistant.components.bluetooth import async_ble_device_from_address
@@ -280,7 +282,22 @@ class MicroAirEasyTouchClimate(ClimateEntity):
         """Unregister callback when entity is removed."""
         self._data.unregister_callback(self._handle_data_update)
 
-    async def _async_fetch_state(self) -> None:
+    async def _async_after_write(self, changes: dict[str, Any] | None = None) -> None:
+        """Make Home Assistant show a change at once, then read it back from the device.
+
+        Without this a write left the entity showing the old values until the next poll, up
+        to a minute later. Anything that computes "current setpoint + 1" from the entity in
+        that minute (a dashboard's plus button, pressed twice) sends the same number again,
+        and a change made at the thermostat meanwhile is overwritten by it: on 2026-11-27 the
+        setpoint appeared locked while the wall control and Home Assistant undid each other.
+        """
+        if changes:
+            self._state = {**self._state, **changes}
+            self.async_write_ha_state()
+        await asyncio.sleep(1.0)  # give the thermostat a moment to apply it
+        await self._async_fetch_state(max_age=0.0)
+
+    async def _async_fetch_state(self, max_age: float = STATE_MAX_AGE_SECONDS) -> None:
         """Fetch the current state from the device.
 
         On any failure (device not currently visible to the scanner, GATT
@@ -297,7 +314,7 @@ class MicroAirEasyTouchClimate(ClimateEntity):
 
         try:
             full_data = await self._data.get_zone_status(
-                self.hass, ble_device, self._zone, max_age=STATE_MAX_AGE_SECONDS
+                self.hass, ble_device, self._zone, max_age=max_age
             )
             if full_data:
                 # Get zone-specific data
@@ -382,7 +399,17 @@ class MicroAirEasyTouchClimate(ClimateEntity):
         heat_sp = self._state.get("heat_sp")
         if not isinstance(temp, (int, float)) or not isinstance(heat_sp, (int, float)):
             return False
-        return temp >= heat_sp - 3
+        if temp >= heat_sp - 3:
+            self._cold_since = None
+            return True
+        # Well under the setpoint and not heating. Right after the setpoint is raised the
+        # thermostat takes up to a minute to start, and reads exactly like this meanwhile;
+        # calling that "off" hid the setpoint control at the moment it was being used
+        # (2026-11-27). Only a zone that stays this way for three minutes is off.
+        now = time.monotonic()
+        if getattr(self, "_cold_since", None) is None:
+            self._cold_since = now
+        return now - self._cold_since < 180
 
     @property
     def hvac_action(self) -> HVACAction | None:
@@ -459,7 +486,10 @@ class MicroAirEasyTouchClimate(ClimateEntity):
 
         if changes:
             message = {"Type": "Change", "Changes": changes}
-            await self._data.send_command(self.hass, ble_device, message)
+            if await self._data.send_command(self.hass, ble_device, message):
+                await self._async_after_write(
+                    {k: v for k, v in changes.items() if k.endswith("_sp")}
+                )
 
     async def async_set_hvac_mode(self, hvac_mode: HVACMode) -> None:
         """Set new target hvac mode."""
@@ -482,7 +512,8 @@ class MicroAirEasyTouchClimate(ClimateEntity):
                     "mode": mode,
                 },
             }
-            await self._data.send_command(self.hass, ble_device, message)
+            if await self._data.send_command(self.hass, ble_device, message):
+                await self._async_after_write()
 
     def _heat_source_num(self) -> int | None:
         """The heat source "heat" currently means: the running one, else the remembered one."""
@@ -547,10 +578,12 @@ class MicroAirEasyTouchClimate(ClimateEntity):
         }
         if heat_sp is not None:
             changes["heat_sp"] = heat_sp
-        await self._data.send_command(
+        if await self._data.send_command(
             self.hass, ble_device, {"Type": "Change", "Changes": changes}
-        )
-        await self._async_fetch_state()
+        ):
+            await self._async_after_write(
+                {"heat_sp": heat_sp} if heat_sp is not None else None
+            )
 
     async def async_set_fan_mode(self, fan_mode: str) -> None:
         """Set new target fan mode using standard Home Assistant names."""
@@ -573,7 +606,8 @@ class MicroAirEasyTouchClimate(ClimateEntity):
                 "Type": "Change",
                 "Changes": {"zone": self._zone, "fanOnly": fan_value},
             }
-            await self._data.send_command(self.hass, ble_device, message)
+            if await self._data.send_command(self.hass, ble_device, message):
+                await self._async_after_write()
         else:
             if fan_mode == "off":
                 fan_value = 0
@@ -593,7 +627,8 @@ class MicroAirEasyTouchClimate(ClimateEntity):
             elif self.hvac_mode == HVACMode.AUTO:
                 changes["autoFan"] = fan_value
             message = {"Type": "Change", "Changes": changes}
-            await self._data.send_command(self.hass, ble_device, message)
+            if await self._data.send_command(self.hass, ble_device, message):
+                await self._async_after_write()
 
     async def async_update(self) -> None:
         """Update the entity state on the regular poll cycle."""
